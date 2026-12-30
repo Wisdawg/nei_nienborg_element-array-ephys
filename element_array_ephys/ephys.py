@@ -707,7 +707,7 @@ class LFP(dj.Imported):
             channel_ids, np.arange(BATCH_SIZE, len(channel_ids), BATCH_SIZE)
         ):
             lfp_mean += (
-                si_recording.get_traces(channel_ids=chunk, return_scaled=True).sum(
+                si_recording.get_traces(channel_ids=chunk, return_in_uV=True).sum(
                     axis=1, dtype=np.float64
                 )
                 / n_chan
@@ -732,7 +732,7 @@ class LFP(dj.Imported):
         for chn_idx in lfp_channel_idxs:
             chn_id = si_recording.channel_ids[chn_idx]
             lfp = si_recording.get_traces(
-                channel_ids=[chn_id], return_scaled=True
+                channel_ids=[chn_id], return_in_uV=True
             ).flatten()
             lfp = lfp[timestamp_valid_mask]
             electrode_key = dict(
