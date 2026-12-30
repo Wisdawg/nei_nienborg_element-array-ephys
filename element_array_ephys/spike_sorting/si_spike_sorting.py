@@ -118,7 +118,7 @@ class PreProcessing(dj.Imported):
                 * probe.ProbeType.Electrode
                 & key
             )
-            .fetch(format="frame")
+            .to_pandas()
             .reset_index()
         )
 
@@ -142,8 +142,8 @@ class PreProcessing(dj.Imported):
                 si.extractors.neoextractors.spikeglx.SpikeGLXRecordingExtractor
             )
             spikeglx_meta_filepaths = (
-                ephys.EphysRecording.EphysFile & key & 'file_path LIKE "%.ap.meta"'
-            ).fetch("file_path")
+                ephys.EphysRecording.EphysFile & key & "file_path LIKE '%.ap.meta'"
+            ).to_arrays("file_path")
             ap_bin_filepaths = [
                 find_full_path(
                     ephys.get_ephys_root_data_dir(), Path(f).with_suffix(".bin")
@@ -183,7 +183,7 @@ class PreProcessing(dj.Imported):
                 si.extractors.neoextractors.blackrock.BlackrockRecordingExtractor
             )
 
-            nsx5_relpaths = (ephys.EphysRecording.EphysFile & key).fetch("file_path")
+            nsx5_relpaths = (ephys.EphysRecording.EphysFile & key).to_arrays("file_path")
             nsx5_fullpaths = [
                 find_full_path(ephys.get_ephys_root_data_dir(), f + ".ns5")
                 for f in nsx5_relpaths

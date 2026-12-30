@@ -44,7 +44,11 @@ def activate(
     )
     try:
         ephys.ClusterQualityLabel.insert1(
-            ("no kilosort label", "unsorted spikes (Phy default)"), skip_duplicates=True
+            dict(
+                cluster_quality_label="no kilosort label",
+                cluster_quality_description="unsorted spikes (Phy default)",
+            ),
+            skip_duplicates=True,
         )
     except Exception as e:
         logger.warning(f"Failed to insert default ClusterQualityLabel: {e}")
@@ -56,9 +60,7 @@ class CurationMethod(dj.Lookup):
     # Curation method
     curation_method: varchar(16)  # method/package used to perform manual curation (e.g. Phy, FigURL, etc.)
     """
-    contents = [
-        ("Phy",),
-    ]
+    contents = [{"curation_method": "Phy"}]
 
 
 @schema
@@ -134,7 +136,7 @@ class ManualCuration(dj.Manual):
             extra_files += list(
                 (
                     ephys_sorter.SIClustering.File & key & "file_name LIKE '%KSLabel%'"
-                ).fetch("file")
+                ).to_arrays("file")
             )
         else:
             assert cls & {
@@ -160,8 +162,8 @@ class ManualCuration(dj.Manual):
             f"New manual curation: {curation_output_dir} - Downloading {len(files_query)} files..."
         )
 
-        for f in files_query.fetch("file"):
-            f = Path(f)
+        for f in files_query.to_arrays("file"):
+            f = ephys.local_filepath(f)
             if f.name.startswith(".") and f.suffix in (".json", ".pickle"):
                 continue
             new_f = curation_output_dir / f.name
@@ -169,7 +171,7 @@ class ManualCuration(dj.Manual):
                 shutil.copy2(f, new_f)
 
         for f in extra_files:
-            f = Path(f)
+            f = ephys.local_filepath(f)
             new_f = curation_output_dir / f.name
             if not new_f.exists() or if_exists == "overwrite":
                 shutil.copy2(f, new_f)
@@ -182,7 +184,7 @@ class ManualCuration(dj.Manual):
                 )
                 if raw_file_query:
                     logger.info("Downloading raw ephys data file...")
-                    f = Path(raw_file_query.fetch1("file"))
+                    f = ephys.local_filepath(raw_file_query.fetch1("file"))
                     shutil.copy2(f, new_f)
                 else:
                     logger.warning("Raw ephys data file not found.")
@@ -382,17 +384,19 @@ class ApplyOfficialCuration(dj.Imported):
         # (key only contains Clustering PK; curation_id is a dependent attribute)
         official_key = (OfficialCuration & key).fetch1()
 
-        curated_files = (ManualCuration.File & official_key).fetch("file")
-        curation_output_dir = (
-            next(Path(f) for f in curated_files if Path(f).name == "params.py")
-        ).parent
+        # Materialize all Phy files before opening the dataset, including sidecars.
+        curated_files = [
+            ephys.local_filepath(ref)
+            for ref in (ManualCuration.File & official_key).to_arrays("file")
+        ]
+        curation_output_dir = next(f for f in curated_files if f.name == "params.py").parent
 
         curation_method = (ManualCuration & official_key).fetch1("curation_method")
 
         if curation_method != "Phy":
             raise ValueError(f"Unsupported curation method: {curation_method}")
 
-        clus_key = (ephys.Clustering & key).fetch1("KEY")
+        clus_key = (ephys.Clustering & key).proj().fetch1()
         ephys_sync_func = ephys.get_sync_ephys_function(clus_key)
 
         assert not (
@@ -404,7 +408,7 @@ class ApplyOfficialCuration(dj.Imported):
         orig_si_unit_map = {
             u: i
             for i, u in enumerate(
-                (ephys.CuratedClustering.Unit & clus_key).fetch("unit", order_by="unit")
+                (ephys.CuratedClustering.Unit & clus_key).to_arrays("unit", order_by="unit")
             )
         }
 
@@ -442,7 +446,8 @@ class ApplyOfficialCuration(dj.Imported):
 
         # If sorting_analyzer not available locally, fetch from external storage (S3)
         if not si_sorting_analyzer_dir.exists():
-            _ = (ephys_sorter.PostProcessing.File & clus_key).fetch("file")
+            for ref in (ephys_sorter.PostProcessing.File & clus_key).to_arrays("file"):
+                ephys.local_filepath(ref)
 
         if si_sorting_analyzer_dir.exists():
             import spikeinterface as si
@@ -450,7 +455,7 @@ class ApplyOfficialCuration(dj.Imported):
             sorting_analyzer = si.load_sorting_analyzer(folder=si_sorting_analyzer_dir)
             # Create electrode_map keyed by electrode ID
             electrode_map: dict[int, dict] = {}
-            for elec in electrode_query.fetch(as_dict=True):
+            for elec in electrode_query.to_dicts():
                 elec.pop("channel_idx")
                 electrode_map[elec["electrode"]] = elec
             # Map device_channel_indices to electrode info using probe's contact_ids
@@ -464,7 +469,7 @@ class ApplyOfficialCuration(dj.Imported):
         else:
             # Fallback for non-SI processed data - use original channel_idx
             channel2electrode_map: dict[int, dict] = {
-                chn["channel_idx"]: chn for chn in electrode_query.fetch(as_dict=True)
+                chn["channel_idx"]: chn for chn in electrode_query.to_dicts()
             }
 
         sample_rate = kilosort_dataset.data["params"]["sample_rate"]

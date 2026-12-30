@@ -56,10 +56,7 @@ class QualityMetricFigs(object):
     @key.setter  # Allows `cls.property = new_item` notation
     def key(self, key: dict):
         """Use class_instance.key = your_key to reset key"""
-        if key not in self._ephys.QualityMetrics.fetch("KEY"):
-            # If not already full key, check if uniquely identifies entry
-            key = (self._ephys.QualityMetrics & key).fetch1("KEY")
-        self._key = key
+        self._key = (self._ephys.QualityMetrics & key).proj().fetch1()
 
     @key.deleter  # Allows `del cls.property` to clear key
     def key(self):
@@ -103,20 +100,21 @@ class QualityMetricFigs(object):
 
         if self._units.empty:
             restrictions = ["TRUE"]
-            if self._amplitude_cutoff_max:
+            if self._amplitude_cutoff_max is not None:
                 restrictions.append(f"amplitude_cutoff < {self._amplitude_cutoff_max}")
-            if self._presence_ratio_min:
+            if self._presence_ratio_min is not None:
                 restrictions.append(f"presence_ratio > {self._presence_ratio_min}")
-            if self._isi_violations_max:
+            if self._isi_violations_max is not None:
                 restrictions.append(f"isi_violation < {self._isi_violations_max}")
-            " AND ".join(restrictions)  # Build restriction from cutoffs
+            # A list of DataJoint restrictions is OR. Require all selected cutoffs.
+            restriction = " AND ".join(restrictions)
             return (
                 self._ephys.QualityMetrics
                 * self._ephys.QualityMetrics.Cluster
                 * self._ephys.QualityMetrics.Waveform
                 & self._key
-                & restrictions
-            ).fetch(format="frame")
+                & restriction
+            ).to_pandas()
 
         return self._units
 

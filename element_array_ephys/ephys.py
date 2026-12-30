@@ -3,6 +3,7 @@ import importlib
 import inspect
 import pathlib
 import re
+import tempfile
 from decimal import Decimal
 from typing import Any, Dict, List, Tuple
 
@@ -113,6 +114,24 @@ def get_processed_root_data_dir() -> str:
         return get_ephys_root_data_dir()[0]
 
 
+def local_filepath(ref: "dj.ObjectRef") -> pathlib.Path:
+    """Resolve a processed file, staging remote references under the processed root."""
+    if ref.is_dir:
+        raise ValueError(f"Expected a single file: {ref.path}")
+    if dj.config.get_store_spec(ref.store)["protocol"] == "file":
+        return pathlib.Path(ref.full_path)
+
+    root = pathlib.Path(get_processed_root_data_dir()).resolve()
+    target = (root / ref.path).resolve()
+    if not target.is_relative_to(root) or target == root:
+        raise ValueError(f"File outside processed directory: {ref.path}")
+    if not target.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            ref.download(pathlib.Path(temp) / "file").replace(target)
+    return target
+
+
 def get_sync_ephys_function(ephys_recording_key: dict):
     """Retrieve the synchronization function for the specified ephys recording.
 
@@ -139,7 +158,7 @@ class AcquisitionSoftware(dj.Lookup):
     definition = """  # Name of software used for recording of neuropixels probes - SpikeGLX or Open Ephys
     acq_software: varchar(24)
     """
-    contents = zip(["SpikeGLX", "Open Ephys"])
+    contents = [{"acq_software": name} for name in ("SpikeGLX", "Open Ephys")]
 
 
 @schema
@@ -314,8 +333,8 @@ class EphysRecording(dj.Imported):
         inserted_probe_serial_number = (ProbeInsertion * probe.Probe & key).fetch1(
             "probe"
         )
-        supported_probe_types = list(probe.ProbeType.fetch("probe_type"))
-        supported_acq_software = list(AcquisitionSoftware.fetch("acq_software"))
+        supported_probe_types = list(probe.ProbeType.to_arrays("probe_type"))
+        supported_acq_software = list(AcquisitionSoftware.to_arrays("acq_software"))
 
         return (
             session_dir,
@@ -382,7 +401,9 @@ class EphysRecording(dj.Imported):
             probe_electrodes = {
                 (shank, shank_col, shank_row): key
                 for key, shank, shank_col, shank_row in zip(
-                    *electrode_query.fetch("KEY", "shank", "shank_col", "shank_row")
+                    *electrode_query.to_arrays(
+                        "shank", "shank_col", "shank_row", include_key=True
+                    )
                 )
             }  # electrode configuration
             electrode_group_members = [
@@ -461,7 +482,7 @@ class EphysRecording(dj.Imported):
             electrode_query = probe.ProbeType.Electrode & {"probe_type": probe_type}
 
             probe_electrodes = {
-                key["electrode"]: key for key in electrode_query.fetch("KEY")
+                key["electrode"]: key for key in electrode_query.keys()
             }  # electrode configuration
 
             electrode_group_members = [
@@ -603,7 +624,7 @@ class LFP(dj.Imported):
                 * probe.ProbeType.Electrode
                 & key
             )
-            .fetch(format="frame")
+            .to_pandas()
             .reset_index()
         )
 
@@ -613,8 +634,8 @@ class LFP(dj.Imported):
                 si.extractors.neoextractors.spikeglx.SpikeGLXRecordingExtractor
             )
             spikeglx_meta_filepaths = (
-                EphysRecording.EphysFile & key & 'file_path LIKE "%.ap.meta"'
-            ).fetch("file_path")
+                EphysRecording.EphysFile & key & "file_path LIKE '%.ap.meta'"
+            ).to_arrays("file_path")
 
             si_recs = []
             for meta_filepath in spikeglx_meta_filepaths:
@@ -651,7 +672,7 @@ class LFP(dj.Imported):
                 si.extractors.neoextractors.blackrock.BlackrockRecordingExtractor
             )
 
-            nsx2_relpaths = (EphysRecording.EphysFile & key).fetch("file_path")
+            nsx2_relpaths = (EphysRecording.EphysFile & key).to_arrays("file_path")
             nsx2_fullpaths = [
                 find_full_path(get_ephys_root_data_dir(), f + ".ns2")
                 for f in nsx2_relpaths
@@ -742,10 +763,8 @@ class ClusteringMethod(dj.Lookup):
     """
 
     contents = [
-        ("kilosort2", "kilosort2 clustering method"),
-        ("kilosort2.5", "kilosort2.5 clustering method"),
-        ("kilosort3", "kilosort3 clustering method"),
-        ("kilosort4", "kilosort4 clustering method"),
+        dict(clustering_method=name, clustering_method_desc=f"{name} clustering method")
+        for name in ("kilosort2", "kilosort2.5", "kilosort3", "kilosort4")
     ]
 
 
@@ -840,11 +859,14 @@ class ClusterQualityLabel(dj.Lookup):
     cluster_quality_description:  varchar(4000)
     """
     contents = [
-        ("good", "single unit"),
-        ("ok", "probably a single unit, but could be contaminated"),
-        ("mua", "multi-unit activity"),
-        ("noise", "bad unit"),
-        ("n.a.", "not available"),
+        dict(cluster_quality_label=label, cluster_quality_description=description)
+        for label, description in (
+            ("good", "single unit"),
+            ("ok", "probably a single unit, but could be contaminated"),
+            ("mua", "multi-unit activity"),
+            ("noise", "bad unit"),
+            ("n.a.", "not available"),
+        )
     ]
 
 
@@ -1115,7 +1137,7 @@ class CuratedClustering(dj.Imported):
         # Get channel and electrode-site mapping
         electrode_query = (EphysRecording.Channel & key).proj(..., "-channel_name")
         channel2electrode_map: dict[int, dict] = {
-            chn.pop("channel_idx"): chn for chn in electrode_query.fetch(as_dict=True)
+            chn.pop("channel_idx"): chn for chn in electrode_query.to_dicts()
         }
 
         sorter_name = clustering_method.replace(".", "_")
@@ -1127,7 +1149,7 @@ class CuratedClustering(dj.Imported):
         ephys_sync_func = get_sync_ephys_function(key)
         if use_spikeinterface:
             electrode_map = {
-                elec["electrode"]: elec for elec in electrode_query.fetch(as_dict=True)
+                elec["electrode"]: elec for elec in electrode_query.to_dicts()
             }
 
         # Kilosort path: sampling rate from recording
@@ -1418,7 +1440,7 @@ class WaveformSet(dj.Imported):
         # Get channel and electrode-site mapping
         electrode_query = (EphysRecording.Channel & key).proj(..., "-channel_name")
         channel2electrode_map: dict[int, dict] = {
-            chn.pop("channel_idx"): chn for chn in electrode_query.fetch(as_dict=True)
+            chn.pop("channel_idx"): chn for chn in electrode_query.to_dicts()
         }
 
         si_sorting_analyzer_dir = output_dir / sorter_name / "sorting_analyzer"
@@ -1437,7 +1459,7 @@ class WaveformSet(dj.Imported):
 
             # create channel2electrode_map
             electrode_map: dict[int, dict] = {
-                elec["electrode"]: elec for elec in electrode_query.fetch(as_dict=True)
+                elec["electrode"]: elec for elec in electrode_query.to_dicts()
             }
             channel2electrode_map = {
                 chn_idx: electrode_map[int(elec_id)]
@@ -1450,9 +1472,7 @@ class WaveformSet(dj.Imported):
             templates = sorting_analyzer.get_extension("templates")
 
             def yield_unit_waveforms():
-                for unit in (CuratedClustering.Unit & key).fetch(
-                    "KEY", order_by="unit"
-                ):
+                for unit in (CuratedClustering.Unit & key).keys(order_by="unit"):
                     # Get mean waveform for this unit from all channels - (sample x channel)
                     unit_waveforms = templates.get_unit_template(
                         unit_id=unit["unit"], operator="average"
@@ -1485,9 +1505,7 @@ class WaveformSet(dj.Imported):
             # Get all units
             units = {
                 u["unit"]: u
-                for u in (CuratedClustering.Unit & key).fetch(
-                    as_dict=True, order_by="unit"
-                )
+                for u in (CuratedClustering.Unit & key).to_dicts(order_by="unit")
             }
 
             if (output_dir / "mean_waveforms.npy").exists():
@@ -1739,7 +1757,7 @@ class QualityMetrics(dj.Imported):
         metrics_df.replace([np.inf, -np.inf], np.nan, inplace=True)
         metrics_list = [
             dict(metrics_df.loc[unit_key["unit"]], **unit_key)
-            for unit_key in (CuratedClustering.Unit & key).fetch("KEY")
+            for unit_key in (CuratedClustering.Unit & key).keys()
         ]
 
         self.Cluster.insert(metrics_list, ignore_extra_fields=True)
@@ -1756,7 +1774,7 @@ def get_spikeglx_meta_filepath(ephys_recording_key: dict) -> str:
         (
             EphysRecording.EphysFile
             & ephys_recording_key
-            & 'file_path LIKE "%.ap.meta"'
+            & "file_path LIKE '%.ap.meta'"
         ).fetch1("file_path")
     )
 
@@ -1830,7 +1848,7 @@ def get_recording_channels_details(ephys_recording_key: dict) -> np.array:
 
     electrode_config_key = (
         probe.ElectrodeConfig * EphysRecording & ephys_recording_key
-    ).fetch1("KEY")
+    ).proj().fetch1()
     (
         channels_details["channel_ind"],
         channels_details["x_coords"],
@@ -1839,7 +1857,7 @@ def get_recording_channels_details(ephys_recording_key: dict) -> np.array:
     ) = (
         probe.ElectrodeConfig.Electrode * probe.ProbeType.Electrode
         & electrode_config_key
-    ).fetch(
+    ).to_arrays(
         "electrode", "x_coord", "y_coord", "shank"
     )
     channels_details["sample_rate"] = sample_rate

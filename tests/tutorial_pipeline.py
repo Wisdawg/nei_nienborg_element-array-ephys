@@ -52,7 +52,7 @@ class SkullReference(dj.Lookup):
     definition = """
     skull_reference   : varchar(60)
     """
-    contents = zip(["Bregma", "Lambda"])
+    contents = [{"skull_reference": name} for name in ("Bregma", "Lambda")]
 
 
 def get_session_directory(session_key):

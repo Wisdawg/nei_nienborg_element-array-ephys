@@ -64,14 +64,14 @@ class ProbeLevelReport(dj.Computed):
 
         units = ephys.CuratedClustering.Unit & key & "cluster_quality_label='good'"
 
-        shanks = set((probe.ProbeType.Electrode & units).fetch("shank"))
+        shanks = set((probe.ProbeType.Electrode & units).to_arrays("shank"))
 
         for shank_no in shanks:
             table = units * ephys.ProbeInsertion * probe.ProbeType.Electrode & {
                 "shank": shank_no
             }
 
-            spike_times, spike_depths = table.fetch(
+            spike_times, spike_depths = table.to_arrays(
                 "spike_times", "spike_depths", order_by="unit"
             )
 
@@ -186,8 +186,20 @@ class QualityMetricCutoffs(dj.Lookup):
     """
 
     contents = [
-        (0, None, None, None, UUID("5d835de1-e1af-1871-d81f-d12a9702ff5f")),
-        (1, 0.1, 0.9, 0.5, UUID("f74ccd77-0b3a-2bf8-0bfd-ec9713b5dca8")),
+        dict(
+            cutoffs_id=0,
+            amplitude_cutoff_maximum=None,
+            presence_ratio_minimum=None,
+            isi_violations_maximum=None,
+            cutoffs_hash=UUID("5d835de1-e1af-1871-d81f-d12a9702ff5f"),
+        ),
+        dict(
+            cutoffs_id=1,
+            amplitude_cutoff_maximum=0.1,
+            presence_ratio_minimum=0.9,
+            isi_violations_maximum=0.5,
+            cutoffs_hash=UUID("f74ccd77-0b3a-2bf8-0bfd-ec9713b5dca8"),
+        ),
     ]
 
     @classmethod
@@ -266,13 +278,15 @@ class QualityMetricReport(dj.Computed):
         from .plotting.qc import QualityMetricFigs
 
         cutoffs = (QualityMetricCutoffs & key).fetch1()
-        qc_key = ephys.QualityMetrics & key
-
-        self.insert1(
-            key.update(
-                dict(plot_grid=QualityMetricFigs(qc_key, **cutoffs).get_grid().to_json)
-            )
+        qc_key = (ephys.QualityMetrics & key).proj().fetch1()
+        figures = QualityMetricFigs(
+            ephys,
+            key=qc_key,
+            amplitude_cutoff_maximum=cutoffs["amplitude_cutoff_maximum"],
+            presence_ratio_minimum=cutoffs["presence_ratio_minimum"],
+            isi_violations_maximum=cutoffs["isi_violations_maximum"],
         )
+        self.insert1({**key, "plot_grid": figures.get_grid().to_plotly_json()})
 
 
 def _save_figs(
