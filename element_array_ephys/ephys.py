@@ -16,7 +16,7 @@ from .readers import kilosort, openephys, spikeglx
 
 logger = dj.logger
 
-schema = dj.schema()
+schema = dj.Schema()
 
 _linking_module = None
 

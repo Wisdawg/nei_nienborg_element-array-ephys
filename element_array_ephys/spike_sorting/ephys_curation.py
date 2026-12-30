@@ -15,7 +15,7 @@ from element_array_ephys.spike_sorting import si_spike_sorting as ephys_sorter
 
 logger = dj.logger
 
-schema = dj.schema()
+schema = dj.Schema()
 
 
 def activate(

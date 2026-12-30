@@ -18,7 +18,7 @@ from . import si_preprocessing
 
 log = dj.logger
 
-schema = dj.schema()
+schema = dj.Schema()
 
 
 def activate(

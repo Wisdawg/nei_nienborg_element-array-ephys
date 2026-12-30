@@ -5,7 +5,7 @@ from .readers.probe_geometry import build_electrode_layouts
 
 log = dj.logger
 
-schema = dj.schema()
+schema = dj.Schema()
 
 
 def activate(

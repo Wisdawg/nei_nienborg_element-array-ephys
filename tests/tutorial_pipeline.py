@@ -1,38 +1,28 @@
 import os
 import pathlib
+from unittest.mock import patch
+
 import datajoint as dj
-from element_animal import subject
-from element_animal.subject import Subject
 from element_array_ephys import probe, ephys, ephys_report
 from element_lab import lab
 from element_lab.lab import Lab, Location, Project, Protocol, Source, User
-from element_lab.lab import Device as Equipment
 from element_lab.lab import User as Experimenter
-from element_session import session_with_datetime as session
-from element_session.session_with_datetime import Session
-import element_interface
 
+# These two upstream Elements still use the old constructor at import time.
+with patch.object(dj, "schema", dj.Schema, create=True):
+    from element_animal import subject
+    from element_animal.subject import Subject
+    from element_session import session_with_datetime as session
+    from element_session.session_with_datetime import Session
 
-if "custom" not in dj.config:
-    dj.config["custom"] = {}
-
-# overwrite dj.config['custom'] values with environment variables if available
-
-dj.config["custom"]["database.prefix"] = os.getenv(
-    "DATABASE_PREFIX", dj.config["custom"].get("database.prefix", "")
-)
-
-dj.config["custom"]["ephys_root_data_dir"] = os.getenv(
-    "EPHYS_ROOT_DATA_DIR", dj.config["custom"].get("ephys_root_data_dir", "")
-)
-
-db_prefix = dj.config["custom"].get("database.prefix", "")
+custom = dj.config.get("custom", {})
+db_prefix = os.getenv("DATABASE_PREFIX", custom.get("database.prefix", "test_"))
 
 
 # Declare functions for retrieving data
 def get_ephys_root_data_dir():
     """Retrieve ephys root data directory."""
-    ephys_root_dirs = dj.config.get("custom", {}).get("ephys_root_data_dir", None)
+    ephys_root_dirs = os.getenv("EPHYS_ROOT_DATA_DIR", custom.get("ephys_root_data_dir"))
     if not ephys_root_dirs:
         return None
     elif isinstance(ephys_root_dirs, (str, pathlib.Path)):
@@ -44,9 +34,9 @@ def get_ephys_root_data_dir():
 
 
 # Activate schemas
-lab.activate(db_prefix + "lab")
-subject.activate(db_prefix + "subject", linking_module=__name__)
-session.activate(db_prefix + "session", linking_module=__name__)
+lab.activate(db_prefix + "lab_v2")
+subject.activate(db_prefix + "subject_v2", linking_module=__name__)
+session.activate(db_prefix + "session_v2", linking_module=__name__)
 
 
 @lab.schema
@@ -62,9 +52,9 @@ def get_session_directory(session_key):
     return pathlib.Path(session_directory)
 
 
-probe.activate(db_prefix + "probe")
-ephys.activate(db_prefix + "ephys", linking_module=__name__)
-ephys_report.activate(db_prefix + "ephys_report")
+probe.activate(db_prefix + "probe_v2")
+ephys.activate(db_prefix + "ephys_v2", linking_module=__name__)
+ephys_report.activate(db_prefix + "ephys_report_v2")
 
 probe.create_neuropixels_probe_types()
 

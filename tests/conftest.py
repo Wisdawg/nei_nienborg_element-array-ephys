@@ -1,5 +1,4 @@
-import os
-import pathlib
+from uuid import uuid4
 
 import datajoint as dj
 import pytest
@@ -12,24 +11,15 @@ _tear_down = True
 
 @pytest.fixture(autouse=True, scope="session")
 def dj_config():
-    """If dj_local_config exists, load"""
-    if pathlib.Path("./dj_local_conf.json").exists():
-        dj.config.load("./dj_local_conf.json")
-    dj.config.update(
-        {
-            "safemode": False,
-            "database.host": os.environ.get("DJ_HOST") or dj.config["database.host"],
-            "database.password": os.environ.get("DJ_PASS")
-            or dj.config["database.password"],
-            "database.user": os.environ.get("DJ_USER") or dj.config["database.user"],
-        }
-    )
-    os.environ["DATABASE_PREFIX"] = "test_"
-    return
+    """Use a fresh test namespace so teardown cannot drop existing schemas."""
+    override = getattr(dj.config, "override", dj.config)
+    with override(safemode=False), pytest.MonkeyPatch.context() as env:
+        env.setenv("DATABASE_PREFIX", f"test_{uuid4().hex[:12]}_")
+        yield
 
 
 @pytest.fixture(autouse=True, scope="session")
-def pipeline():
+def pipeline(dj_config):
     from . import tutorial_pipeline as pipeline
 
     yield {

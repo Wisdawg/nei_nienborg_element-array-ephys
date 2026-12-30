@@ -10,7 +10,7 @@ from element_interface.utils import dict_to_uuid
 
 from . import ephys, probe
 
-schema = dj.schema()
+schema = dj.Schema()
 
 
 def activate(schema_name, *, create_schema=True, create_tables=True):
