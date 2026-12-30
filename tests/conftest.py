@@ -1,3 +1,4 @@
+import os
 from uuid import uuid4
 
 import datajoint as dj
@@ -14,7 +15,9 @@ def dj_config():
     """Use a fresh test namespace so teardown cannot drop existing schemas."""
     override = getattr(dj.config, "override", dj.config)
     with override(safemode=False), pytest.MonkeyPatch.context() as env:
-        env.setenv("DATABASE_PREFIX", f"test_{uuid4().hex[:12]}_")
+        # The local migration account can only create local_nei_*_v2 schemas.
+        root = "local_nei_" if os.getenv("DATABASE_PREFIX") == "local_nei_" else ""
+        env.setenv("DATABASE_PREFIX", f"{root}test_{uuid4().hex[:12]}_")
         yield
 
 

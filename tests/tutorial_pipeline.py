@@ -15,6 +15,14 @@ with patch.object(dj, "schema", dj.Schema, create=True):
     from element_session import session_with_datetime as session
     from element_session.session_with_datetime import Session
 
+# Standalone tutorial tests activate these two Elements without the workflow.
+if dj.__version__.startswith("2."):
+    subject.Line.definition = subject.Line.definition.replace(": boolean", ": bool")
+    Session.definition = Session.definition.replace(": int\n", ": int32\n")
+    Session.Attribute.definition = Session.Attribute.definition.replace(
+        ": longblob", ": <blob>"
+    )
+
 custom = dj.config.get("custom", {})
 db_prefix = os.getenv("DATABASE_PREFIX", custom.get("database.prefix", "test_"))
 

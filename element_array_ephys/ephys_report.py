@@ -46,9 +46,9 @@ class ProbeLevelReport(dj.Computed):
 
     definition = """
     -> ephys.CuratedClustering
-    shank         : tinyint unsigned
+    shank         : int16
     ---
-    drift_map_plot: attach
+    drift_map_plot: <attach>
     """
 
     @property
@@ -121,9 +121,9 @@ class UnitLevelReport(dj.Computed):
     -> ephys.CuratedClustering.Unit
     ---
     -> ephys.ClusterQualityLabel
-    waveform_plotly                 : longblob
-    autocorrelogram_plotly          : longblob
-    depth_waveform_plotly           : longblob
+    waveform_plotly                 : <blob>
+    autocorrelogram_plotly          : <blob>
+    depth_waveform_plotly           : <blob>
     """
 
     def make(self, key):
@@ -176,11 +176,11 @@ class QualityMetricCutoffs(dj.Lookup):
     """
 
     definition = """
-    cutoffs_id                    : smallint
+    cutoffs_id                    : int16
     ---
-    amplitude_cutoff_maximum=null : float # Defaults to null, no cutoff applied
-    presence_ratio_minimum=null   : float # Defaults to null, no cutoff applied
-    isi_violations_maximum=null   : float # Defaults to null, no cutoff applied
+    amplitude_cutoff_maximum=null : float32 # Defaults to null, no cutoff applied
+    presence_ratio_minimum=null   : float32 # Defaults to null, no cutoff applied
+    isi_violations_maximum=null   : float32 # Defaults to null, no cutoff applied
     cutoffs_hash: uuid
     unique index (cutoffs_hash)
     """
@@ -259,7 +259,7 @@ class QualityMetricReport(dj.Computed):
     definition = """
     -> QualityMetricSet
     ---
-    plot_grid : longblob
+    plot_grid : <blob>
     """
 
     def make(self, key):

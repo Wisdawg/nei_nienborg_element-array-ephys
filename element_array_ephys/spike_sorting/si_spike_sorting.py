@@ -59,7 +59,7 @@ class PreProcessing(dj.Imported):
     -> ephys.ClusteringTask
     ---
     execution_time: datetime   # datetime of the start of this step
-    execution_duration: float  # execution duration in hours
+    execution_duration: float32  # execution duration in hours
     """
 
     class File(dj.Part):
@@ -67,7 +67,7 @@ class PreProcessing(dj.Imported):
         -> master
         file_name: varchar(255)
         ---
-        file: filepath@ephys-processed
+        file: <filepath@ephys-processed>
         """
 
     @property
@@ -249,7 +249,7 @@ class SIClustering(dj.Imported):
     -> PreProcessing
     ---
     execution_time: datetime        # datetime of the start of this step
-    execution_duration: float       # execution duration in hours
+    execution_duration: float32       # execution duration in hours
     """
 
     class File(dj.Part):
@@ -257,7 +257,7 @@ class SIClustering(dj.Imported):
         -> master
         file_name: varchar(255)
         ---
-        file: filepath@ephys-processed
+        file: <filepath@ephys-processed>
         """
 
     def make(self, key):
@@ -330,7 +330,7 @@ class PostProcessing(dj.Imported):
     -> SIClustering
     ---
     execution_time: datetime   # datetime of the start of this step
-    execution_duration: float  # execution duration in hours
+    execution_duration: float32  # execution duration in hours
     do_si_export=0: bool       # whether to export to phy
     """
 
@@ -339,7 +339,7 @@ class PostProcessing(dj.Imported):
         -> master
         file_name: varchar(255)
         ---
-        file: filepath@ephys-processed
+        file: <filepath@ephys-processed>
         """
 
     def make(self, key):
@@ -447,7 +447,7 @@ class SIExport(dj.Computed):
     -> PostProcessing
     ---
     execution_time: datetime
-    execution_duration: float
+    execution_duration: float32
     """
 
     class File(dj.Part):
@@ -455,7 +455,7 @@ class SIExport(dj.Computed):
         -> master
         file_name: varchar(255)
         ---
-        file: filepath@ephys-processed
+        file: <filepath@ephys-processed>
         """
 
     @property
